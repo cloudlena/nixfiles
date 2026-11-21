@@ -17,7 +17,7 @@
   home.username = "lena";
   home.homeDirectory = "/home/${config.home.username}";
 
-  home.stateVersion = "26.11";
+  home.stateVersion = "27.05";
 
   # Let Home Manager install and manage itself
   programs.home-manager.enable = true;

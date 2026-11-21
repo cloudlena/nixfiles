@@ -1,16 +1,14 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 
 {
   imports = [
     ./hardware-configuration.nix
+    ./disks.nix
     ./secure-boot.nix
   ];
 
   # Bootloader
   boot.loader.efi.canTouchEfiVariables = true;
-
-  # Pass TRIM through the LUKS layer so fstrim reaches the SSD
-  boot.initrd.luks.devices."root".allowDiscards = true;
 
   # Networking
   networking.networkmanager.enable = true;
@@ -54,7 +52,7 @@
     enable = true;
     settings.screencast = {
       chooser_type = "simple";
-      chooser_cmd = "${pkgs.slurp}/bin/slurp -f 'Monitor: %o' -or";
+      chooser_cmd = "${lib.getExe pkgs.slurp} -f 'Monitor: %o' -or";
     };
   };
 
@@ -137,5 +135,5 @@
     gnome.gnome-keyring.enable = true;
   };
 
-  system.stateVersion = "26.11";
+  system.stateVersion = "27.05";
 }

@@ -1,20 +1,33 @@
 {
   config,
+  lib,
   pkgs,
   theme,
   ...
 }:
 
 let
+  kitty = lib.getExe config.programs.kitty.package;
+  vicinae = lib.getExe config.programs.vicinae.package;
+  swaylock = lib.getExe config.programs.swaylock.package;
+  osd = lib.getExe' config.services.swayosd.package "swayosd-client";
+  jq = lib.getExe config.programs.jq.package;
+  slurp = lib.getExe pkgs.slurp;
+  grim = lib.getExe pkgs.grim;
+  wl-copy = lib.getExe' pkgs.wl-clipboard "wl-copy";
+  wlopm = lib.getExe pkgs.wlopm;
+  systemctl = lib.getExe' pkgs.systemd "systemctl";
+  loginctl = lib.getExe' pkgs.systemd "loginctl";
+
   # Mango's config parser reads each key and value into a 256 byte buffer and
   # silently truncates anything longer, which quietly breaks lines built from
   # several store paths. Keep the config file short by putting those commands
   # in scripts and only referencing the script path.
   startSession = pkgs.writeShellScript "mango-start-session" ''
-    ${pkgs.dbus}/bin/dbus-update-activation-environment --systemd \
+    ${lib.getExe' pkgs.dbus "dbus-update-activation-environment"} --systemd \
       DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
-      NIXOS_OZONE_WL XCURSOR_THEME XCURSOR_SIZE
-    ${pkgs.systemd}/bin/systemctl --user start mango-session.target
+      XCURSOR_THEME XCURSOR_SIZE
+    ${systemctl} --user start mango-session.target
   '';
 
   # Mango has no dispatcher for "move the window to a new tag", so the first
@@ -24,11 +37,11 @@ let
     set -u
 
     monitor="$(mmsg get focusing-client \
-      | ${pkgs.jq}/bin/jq --raw-output '.monitor // empty')"
+      | ${jq} --raw-output '.monitor // empty')"
     [ -n "$monitor" ] || exit 0
 
     tag="$(mmsg get tags "$monitor" \
-      | ${pkgs.jq}/bin/jq --raw-output \
+      | ${jq} --raw-output \
         'first(.tags[] | select(.client_count == 0) | .index) // empty')"
     [ -n "$tag" ] || exit 0
 
@@ -38,25 +51,25 @@ let
   screenshotDir = "${config.xdg.userDirs.pictures}/Screenshots";
 
   screenshot = pkgs.writeShellScript "screenshot" ''
-    geometry="$(${pkgs.slurp}/bin/slurp)" || exit 0
+    geometry="$(${slurp})" || exit 0
 
     mkdir -p "${screenshotDir}"
     file="${screenshotDir}/$(date +'%F-%H%M%S').png"
-    ${pkgs.grim}/bin/grim -g "$geometry" - \
+    ${grim} -g "$geometry" - \
       | tee "$file" \
-      | ${pkgs.wl-clipboard}/bin/wl-copy --type image/png
-    ${pkgs.libnotify}/bin/notify-send -a screenshot -i "$file" \
+      | ${wl-copy} --type image/png
+    ${lib.getExe pkgs.libnotify} -a screenshot -i "$file" \
       "Screenshot" "Copied to clipboard and saved to ${screenshotDir}"
   '';
 
   screenshotAnnotated = pkgs.writeShellScript "screenshot-annotated" ''
-    geometry="$(${pkgs.slurp}/bin/slurp)" || exit 0
+    geometry="$(${slurp})" || exit 0
 
     mkdir -p "${screenshotDir}"
-    ${pkgs.grim}/bin/grim -g "$geometry" -t ppm - \
-      | ${pkgs.satty}/bin/satty --filename - \
+    ${grim} -g "$geometry" -t ppm - \
+      | ${lib.getExe config.programs.satty.package} --filename - \
         --output-filename "${screenshotDir}/$(date +'%F-%H%M%S').png" \
-        --copy-command ${pkgs.wl-clipboard}/bin/wl-copy
+        --copy-command ${wl-copy}
   '';
 
   blurredWallpaper =
@@ -68,8 +81,8 @@ in
 
 {
   home.sessionVariables = {
-    NIXOS_OZONE_WL = "1";
-    TERMINAL = "${pkgs.kitty}/bin/kitty";
+    TERMINAL = kitty;
+    DOCKER_HOST = "unix://\${XDG_RUNTIME_DIR}/podman/podman.sock";
   };
 
   programs = {
@@ -118,21 +131,23 @@ in
       timeouts = [
         {
           timeout = 600;
-          command = "${config.programs.swaylock.package}/bin/swaylock --daemonize";
+          command = "${loginctl} lock-session";
         }
         {
           timeout = 900;
-          command = "${pkgs.wlopm}/bin/wlopm --off '*'";
-          resumeCommand = "${pkgs.wlopm}/bin/wlopm --on '*'";
+          command = "${wlopm} --off '*'";
+          resumeCommand = "${wlopm} --on '*'";
         }
         {
           timeout = 1200;
-          command = "${pkgs.systemd}/bin/systemctl suspend";
+          command = "${systemctl} suspend";
         }
       ];
+      # Locking after the idle timeout goes through logind as well, so every
+      # way of locking ends up here
       events = {
-        "before-sleep" = "${config.programs.swaylock.package}/bin/swaylock --daemonize";
-        "lock" = "${config.programs.swaylock.package}/bin/swaylock --daemonize";
+        before-sleep = "${swaylock} --daemonize";
+        lock = "${swaylock} --daemonize";
       };
     };
 
@@ -188,7 +203,7 @@ in
   home.packages = with pkgs; [
     fira-mono
     lato
-    nerd-fonts.fira-code
+    (google-fonts.override { fonts = [ "SpaceGrotesk" ]; })
   ];
 
   # Cursor
@@ -250,15 +265,15 @@ in
         bind=SUPER,f,togglefullscreen
         bind=SUPER,v,togglefloating
         bind=SUPER,y,toggleglobal
-        bind=SUPER,m,spawn,${pkgs.wl-mirror}/bin/wl-mirror eDP-1
+        bind=SUPER,m,spawn,${lib.getExe pkgs.wl-mirror} eDP-1
 
         # Shortcuts
-        bind=SUPER,space,spawn,${pkgs.vicinae}/bin/vicinae vicinae://toggle
-        bind=SUPER,Return,spawn,${pkgs.kitty}/bin/kitty
-        bind=SUPER,w,spawn,${pkgs.brave-origin}/bin/brave-origin
-        bind=SUPER,c,spawn,${pkgs.vicinae}/bin/vicinae vicinae://launch/clipboard/history
-        bind=SUPER,e,spawn,${pkgs.vicinae}/bin/vicinae vicinae://launch/core/search-emojis
-        bind=SUPER+CTRL,q,spawn,${pkgs.systemd}/bin/loginctl lock-session
+        bind=SUPER,space,spawn,${vicinae} vicinae://toggle
+        bind=SUPER,Return,spawn,${kitty}
+        bind=SUPER,w,spawn,${lib.getExe pkgs.brave-origin}
+        bind=SUPER,c,spawn,${vicinae} vicinae://launch/clipboard/history
+        bind=SUPER,e,spawn,${vicinae} vicinae://launch/core/search-emojis
+        bind=SUPER+CTRL,q,spawn,${loginctl} lock-session
 
         # Screenshots
         bind=NONE,Print,spawn,${screenshot}
@@ -308,15 +323,15 @@ in
         bind=SUPER+SHIFT,bracketright,tagmon,next
 
         # Media keys
-        bindl=NONE,XF86AudioPlay,spawn,${pkgs.swayosd}/bin/swayosd-client --playerctl play-pause
-        bindl=NONE,XF86AudioNext,spawn,${pkgs.swayosd}/bin/swayosd-client --playerctl next
-        bindl=NONE,XF86AudioPrev,spawn,${pkgs.swayosd}/bin/swayosd-client --playerctl previous
-        bindl=NONE,XF86AudioMute,spawn,${pkgs.swayosd}/bin/swayosd-client --output-volume mute-toggle
-        bindl=NONE,XF86AudioMicMute,spawn,${pkgs.swayosd}/bin/swayosd-client --input-volume mute-toggle
-        bindl=NONE,XF86AudioRaiseVolume,spawn,${pkgs.swayosd}/bin/swayosd-client --output-volume raise --max-volume 120
-        bindl=NONE,XF86AudioLowerVolume,spawn,${pkgs.swayosd}/bin/swayosd-client --output-volume lower --max-volume 120
-        bindl=NONE,XF86MonBrightnessUp,spawn,${pkgs.swayosd}/bin/swayosd-client --brightness raise
-        bindl=NONE,XF86MonBrightnessDown,spawn,${pkgs.swayosd}/bin/swayosd-client --brightness lower
+        bindl=NONE,XF86AudioPlay,spawn,${osd} --playerctl play-pause
+        bindl=NONE,XF86AudioNext,spawn,${osd} --playerctl next
+        bindl=NONE,XF86AudioPrev,spawn,${osd} --playerctl previous
+        bindl=NONE,XF86AudioMute,spawn,${osd} --output-volume mute-toggle
+        bindl=NONE,XF86AudioMicMute,spawn,${osd} --input-volume mute-toggle
+        bindl=NONE,XF86AudioRaiseVolume,spawn,${osd} --output-volume raise --max-volume 120
+        bindl=NONE,XF86AudioLowerVolume,spawn,${osd} --output-volume lower --max-volume 120
+        bindl=NONE,XF86MonBrightnessUp,spawn,${osd} --brightness raise
+        bindl=NONE,XF86MonBrightnessDown,spawn,${osd} --brightness lower
 
         # Mouse
         mousebind=SUPER,btn_left,moveresize,curmove

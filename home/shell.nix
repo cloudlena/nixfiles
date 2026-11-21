@@ -1,18 +1,26 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
+let
+  git = lib.getExe config.programs.git.package;
+  fzf = lib.getExe config.programs.fzf.package;
+  make = lib.getExe pkgs.gnumake;
+in
 {
   home.shellAliases = {
     ".." = "cd ..";
     "..." = "cd ../..";
-    a = "${config.programs.claude-code.package}/bin/claude";
-    e = "${config.programs.helix.package}/bin/hx";
-    f = "${config.programs.yazi.package}/bin/yazi";
-    g = "${config.programs.gitui.package}/bin/gitui";
-    m = "${config.programs.bottom.package}/bin/btm";
-    o = "${pkgs.xdg-utils}/bin/xdg-open";
-    t = "${config.programs.taskwarrior.package}/bin/task";
-    do-not-disturb = "${config.services.mako.package}/bin/makoctl mode -a do-not-disturb && pkill -RTMIN+2 waybar";
-    do-disturb = "${config.services.mako.package}/bin/makoctl mode -r do-not-disturb && pkill -RTMIN+2 waybar";
+    a = lib.getExe config.programs.claude-code.package;
+    e = lib.getExe config.programs.helix.package;
+    f = lib.getExe config.programs.yazi.package;
+    g = lib.getExe config.programs.gitui.package;
+    m = lib.getExe config.programs.bottom.package;
+    o = lib.getExe' pkgs.xdg-utils "xdg-open";
+    t = lib.getExe config.programs.taskwarrior.package;
   };
 
   programs = {
@@ -39,7 +47,7 @@
       };
       loginExtra = # shell
         ''
-          if [ -z $DISPLAY ] && [ "$(tty)" = "/dev/tty1" ]; then
+          if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
             exec mango
           fi
         '';
@@ -50,29 +58,27 @@
             mkdir --parents "$@" && cd "$_" || return 1
           }
 
-          # Checkout Git branches or tags using fuzzy search
+          # Checkout Git branches using fuzzy search. Remote branches show up
+          # under their local name, and `git switch` creates the tracking
+          # branch for them if it doesn't exist yet
           fco() {
-            local branches branch selected
-            branches=$(
-              ${pkgs.git}/bin/git --no-pager branch --sort=-committerdate
-              ${pkgs.git}/bin/git --no-pager branch -r --sort=-committerdate | grep -v ' -> ' | while read -r rb; do
-                local_name=$(echo "$rb" | awk '{n=$1; sub(/[^/]*\//, "", n); print n}')
-                if ! ${pkgs.git}/bin/git --no-pager branch --list "$local_name" | grep -q .; then
-                  echo "  $local_name"
-                fi
-              done
+            local branch
+            branch=$(
+              ${git} for-each-ref --sort=-committerdate --format='%(refname)' refs/heads refs/remotes |
+                sed -E 's#^refs/(heads|remotes/[^/]+)/##' |
+                grep -vx HEAD |
+                awk '!seen[$0]++' |
+                ${fzf} +m
             ) || return
-            branch=$(echo "$branches" | ${pkgs.fzf}/bin/fzf +m) || return
-            selected=$(echo "$branch" | awk '{print ($1 == "*") ? $2 : $1}')
-            ${pkgs.git}/bin/git switch "$selected"
+            ${git} switch "$branch"
           }
 
           # Update system
           pacu() {
             (cd ${config.programs.nh.flake} &&
-            ${pkgs.gnumake}/bin/make update &&
-            ${pkgs.gnumake}/bin/make system &&
-            ${pkgs.gnumake}/bin/make home) &&
+            ${make} update &&
+            ${make} system &&
+            ${make} home) &&
             fwupdmgr refresh &&
             fwupdmgr update
           }
@@ -125,7 +131,7 @@
           }
 
           if [[ $(tty) != /dev/tty[0-9] ]]; then
-            ${pkgs.krabby}/bin/krabby random 1 --no-title --padding-left 1
+            ${lib.getExe pkgs.krabby} random 1 --no-title --padding-left 1
           fi
         '';
     };

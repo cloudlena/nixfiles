@@ -1,11 +1,31 @@
 {
   config,
+  lib,
   pkgs,
   theme,
   ...
 }:
 
+let
+  kitty = lib.getExe config.programs.kitty.package;
+  makoctl = lib.getExe' config.services.mako.package "makoctl";
+
+  # Waybar runs wrapped, so its process is called .waybar-wrapped
+  refreshWaybar = signal: "pkill -RTMIN+${toString signal} '^\\.waybar'";
+
+  # Turn Mako's do-not-disturb mode on (-a) or off (-r) and update the module
+  # showing it right away
+  setDoNotDisturb = pkgs.writeShellScript "set-do-not-disturb" ''
+    ${makoctl} mode "$1" do-not-disturb > /dev/null
+    ${refreshWaybar 2} || true
+  '';
+in
 {
+  home.shellAliases = {
+    do-not-disturb = "${setDoNotDisturb} -a";
+    do-disturb = "${setDoNotDisturb} -r";
+  };
+
   programs.waybar = {
     enable = true;
     systemd.enable = true;
@@ -70,7 +90,7 @@
           format-connected = "<span size=\"105%\">󰂱</span>";
           tooltip-format-on = "Bluetooth {status}";
           tooltip-format-connected = "Connected to {device_alias} ({device_battery_percentage}% battery)";
-          on-click = "${pkgs.kitty}/bin/kitty -e ${pkgs.bluetui}/bin/bluetui";
+          on-click = "${kitty} -e ${lib.getExe pkgs.bluetui}";
         };
         clock = {
           format = "{:%a %d %b %H:%M}";
@@ -89,7 +109,7 @@
             "󰤨"
           ];
           tooltip-format-wifi = "Connected to {essid} at {signalStrength}%";
-          on-click = "${pkgs.kitty}/bin/kitty -e ${pkgs.networkmanager}/bin/nmtui";
+          on-click = "${kitty} -e ${lib.getExe' pkgs.networkmanager "nmtui"}";
         };
         privacy = {
           icon-size = 12;
@@ -103,7 +123,7 @@
             "󰕾"
           ];
           tooltip-format = "Volume at {volume}%";
-          on-click = "${pkgs.kitty}/bin/kitty -e ${pkgs.wiremix}/bin/wiremix --tab output";
+          on-click = "${kitty} -e ${lib.getExe pkgs.wiremix} --tab output";
         };
         "custom/tasks" = {
           exec = pkgs.writeShellScript "waybar-tasks" ''
@@ -126,7 +146,7 @@
           exec-if = "command -v task";
           escape = true;
           signal = 1;
-          on-click = "${pkgs.kitty}/bin/kitty -e ${pkgs.taskwarrior-tui}/bin/taskwarrior-tui";
+          on-click = "${kitty} -e ${lib.getExe pkgs.taskwarrior-tui}";
         };
         "custom/agents" = {
           exec = pkgs.writeShellScript "waybar-agents" ''
@@ -142,7 +162,7 @@
             mkdir -p "$sessions_dir"
 
             while true; do
-              sessions=$(${config.programs.claude-code.package}/bin/claude agents --json 2>/dev/null) || sessions=""
+              sessions=$(${lib.getExe config.programs.claude-code.package} agents --json 2>/dev/null) || sessions=""
               [ -n "$sessions" ] || sessions="[]"
 
               # One dot per session, coloured by its status. Session names come
@@ -194,7 +214,7 @@
 
               # The timeout doubles as a slow poll, which retires sessions whose
               # process died without getting a chance to clean its file up
-              ${pkgs.inotify-tools}/bin/inotifywait --quiet --quiet --timeout 60 \
+              ${lib.getExe' pkgs.inotify-tools "inotifywait"} --quiet --quiet --timeout 60 \
                 --event create,delete,close_write,moved_to "$sessions_dir" || true
             done
           '';
@@ -282,7 +302,7 @@
         "custom/dnd" = {
           exec = pkgs.writeShellScript "waybar-dnd" ''
             set -u
-            if ${pkgs.mako}/bin/makoctl mode | grep -q do-not-disturb; then
+            if ${makoctl} mode | grep -q do-not-disturb; then
               echo '{"text": "󰂛", "tooltip": "Do not disturb enabled"}'
             else
               echo ""
@@ -290,15 +310,18 @@
           '';
           signal = 2;
           return-type = "json";
-          on-click = "${pkgs.mako}/bin/makoctl mode -r do-not-disturb; pkill -RTMIN+2 waybar";
+          on-click = "${setDoNotDisturb} -r";
         };
         "custom/updates" = {
           format = "<span size=\"120%\">{}</span>";
           exec = pkgs.writeShellScript "waybar-updates" ''
             set -u
 
-            current_timestamp=$(timeout 30 nix flake metadata ${config.programs.nh.flake} --json | jq '.locks.nodes.nixpkgs.locked.lastModified') || exit 0
-            latest_timestamp=$(timeout 30 nix flake metadata github:NixOS/nixpkgs/nixos-unstable --json | jq '.locked.lastModified') || exit 0
+            nixpkgs_lock=$(timeout 30 nix flake metadata ${config.programs.nh.flake} --json | jq '.locks.nodes.nixpkgs') || exit 0
+            current_timestamp=$(echo "$nixpkgs_lock" | jq '.locked.lastModified')
+            # Check the same source the flake input uses, so the comparison matches what `nix flake update` would lock
+            nixpkgs_source=$(echo "$nixpkgs_lock" | jq -r '.original | if .type == "tarball" then .url else "\(.type):\(.owner)/\(.repo)\(if .ref then "/\(.ref)" else "" end)" end')
+            latest_timestamp=$(timeout 30 nix flake metadata "$nixpkgs_source" --json | jq '.locked.lastModified') || exit 0
 
             if [ "$latest_timestamp" -le "$current_timestamp" ]; then
               echo ""
@@ -356,17 +379,11 @@
           font-weight: bold;
         }
 
-        #battery,
-        #bluetooth,
-        #clock,
-        #network,
-        #privacy,
-        #wireplumber,
-        #custom-updates,
-        #custom-tasks,
-        #custom-containers,
-        #custom-dnd,
-        #custom-agents {
+        /* Every module except the workspaces. Privacy is the only one Waybar
+           doesn't tag with the module class */
+        .modules-center .module,
+        .modules-right .module,
+        #privacy {
           margin: 4px;
           padding: 0 13px;
           border-radius: 9999px;

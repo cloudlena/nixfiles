@@ -18,7 +18,7 @@
       enable = true;
       signing = {
         format = "ssh";
-        key = "${config.home.homeDirectory}/.ssh/id_ecdsa";
+        key = "${config.home.homeDirectory}/.ssh/id_ecdsa.pub";
         signByDefault = true;
       };
       settings = {
@@ -145,6 +145,7 @@
     clippy
     dig
     dust
+    ffmpeg
     file
     fx
     gcc

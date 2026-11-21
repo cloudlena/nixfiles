@@ -1,8 +1,13 @@
-{ pkgs, theme, ... }:
+{
+  lib,
+  pkgs,
+  theme,
+  ...
+}:
 
 let
   prettierFormatter = parser: {
-    command = "${pkgs.prettier}/bin/prettier";
+    command = lib.getExe pkgs.prettier;
     args = [
       "--parser"
       parser
@@ -34,7 +39,7 @@ in
           name = "bash";
           auto-format = true;
           formatter = {
-            command = "${pkgs.shfmt}/bin/shfmt";
+            command = lib.getExe pkgs.shfmt;
           };
         }
         {
@@ -71,7 +76,7 @@ in
           name = "python";
           auto-format = true;
           formatter = {
-            command = "${pkgs.ruff}/bin/ruff";
+            command = lib.getExe pkgs.ruff;
             args = [
               "format"
               "-"
