@@ -10,6 +10,10 @@ let
   kitty = lib.getExe config.programs.kitty.package;
   makoctl = lib.getExe' config.services.mako.package "makoctl";
 
+  # Signals that make Waybar re-run a module's script
+  tasksSignal = 1;
+  dndSignal = 2;
+
   # Waybar runs wrapped, so its process is called .waybar-wrapped
   refreshWaybar = signal: "pkill -RTMIN+${toString signal} '^\\.waybar'";
 
@@ -17,13 +21,21 @@ let
   # showing it right away
   setDoNotDisturb = pkgs.writeShellScript "set-do-not-disturb" ''
     ${makoctl} mode "$1" do-not-disturb > /dev/null
-    ${refreshWaybar 2} || true
+    ${refreshWaybar dndSignal} || true
   '';
 in
 {
   home.shellAliases = {
     do-not-disturb = "${setDoNotDisturb} -a";
     do-disturb = "${setDoNotDisturb} -r";
+  };
+
+  # Update the tasks module whenever Taskwarrior changes something
+  xdg.dataFile."task/hooks/on-exit.waybar" = {
+    source = pkgs.writeShellScript "task-hook-waybar" ''
+      ${refreshWaybar tasksSignal} || true
+    '';
+    executable = true;
   };
 
   programs.waybar = {
@@ -145,7 +157,7 @@ in
           '';
           exec-if = "command -v task";
           escape = true;
-          signal = 1;
+          signal = tasksSignal;
           on-click = "${kitty} -e ${lib.getExe pkgs.taskwarrior-tui}";
         };
         "custom/agents" = {
@@ -308,7 +320,7 @@ in
               echo ""
             fi
           '';
-          signal = 2;
+          signal = dndSignal;
           return-type = "json";
           on-click = "${setDoNotDisturb} -r";
         };
