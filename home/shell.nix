@@ -83,49 +83,47 @@ in
             fwupdmgr update
           }
 
+          # Announce which dependencies depu updates next
+          _depu_step() {
+            printf "Updating %s for %s...\n\n" "$1" "''${PWD##*/}"
+          }
+
           # Update project dependencies
           depu() {
-            # Git submodules
             if [ -e .gitmodules ]; then
-              printf "Updating Git submodules for %s...\n\n" "''${PWD##*/}"
-              git submodule update --init --remote --rebase --recursive
+              _depu_step "Git submodules"
+              ${git} submodule update --init --remote --rebase --recursive
             fi
 
-            # Nix flakes
             if [ -e flake.nix ]; then
-              printf "Updating Nix flake inputs for %s...\n\n" "''${PWD##*/}"
+              _depu_step "Nix flake inputs"
               nix flake update
             fi
 
-            # npm
             if [ -e package-lock.json ]; then
-              printf "Updating npm dependencies for %s...\n\n" "''${PWD##*/}"
+              _depu_step "npm dependencies"
               npm update
               npm outdated
             fi
 
-            # Go
             if [ -e go.mod ]; then
-              printf "Updating Go dependencies for %s...\n\n" "''${PWD##*/}"
+              _depu_step "Go dependencies"
               go get -t -u ./...
               go mod tidy
             fi
 
-            # Rust
             if [ -e Cargo.toml ]; then
-              printf "Updating Cargo dependencies for %s...\n\n" "''${PWD##*/}"
+              _depu_step "Cargo dependencies"
               cargo update
             fi
 
-            # Python
             if [ -e uv.lock ]; then
-              printf "Updating Python dependencies for %s...\n\n" "''${PWD##*/}"
+              _depu_step "Python dependencies"
               uv sync --upgrade
             fi
 
-            # OpenTofu
             if [ -e .terraform.lock.hcl ]; then
-              printf "Updating OpenTofu dependencies for %s...\n\n" "''${PWD##*/}"
+              _depu_step "OpenTofu dependencies"
               tofu init -upgrade
             fi
           }

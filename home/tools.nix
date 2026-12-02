@@ -198,12 +198,6 @@
         source = "${pkgs.timewarrior}/share/doc/timew/ext/on-modify.timewarrior";
         executable = true;
       };
-      "task/hooks/on-exit.waybar" = {
-        source = pkgs.writeShellScript "task-hook-waybar" ''
-          pkill -RTMIN+1 '^\.waybar' || true
-        '';
-        executable = true;
-      };
     };
     mimeApps = {
       enable = true;
@@ -216,4 +210,10 @@
   home.preferXdgDirectories = true;
 
   home.sessionPath = [ "${config.home.homeDirectory}/go/bin" ];
+
+  # Point Docker clients at Podman
+  home.sessionVariables.DOCKER_HOST = "unix://\${XDG_RUNTIME_DIR}/podman/podman.sock";
+
+  # SSH agent for the keys stored in the TPM, including the Git signing key
+  services.ssh-tpm-agent.enable = true;
 }

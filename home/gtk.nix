@@ -93,4 +93,12 @@ in
     enable = true;
     platformTheme.name = "gtk3";
   };
+
+  # Fonts
+  fonts.fontconfig.enable = true;
+  home.packages = with pkgs; [
+    fira-mono
+    lato
+    (google-fonts.override { fonts = [ "SpaceGrotesk" ]; })
+  ];
 }

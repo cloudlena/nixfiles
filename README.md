@@ -101,6 +101,10 @@ The whole setup follows the [Tokyo Night](https://github.com/folke/tokyonight.nv
 | Mirror Built-in Display         | `Super + M`                                             |
 | Take Screenshot                 | `Print`                                                 |
 | Take and Annotate Screenshot    | `Shift + Print`                                         |
+| Dismiss Notification            | `Super + D`                                             |
+| Toggle Do-Not-Disturb Mode      | `Super + Shift + D`                                     |
+| Toggle Dictation                | `Super + Backspace`                                     |
+| Cancel Dictation                | `Super + Shift + Backspace`                             |
 
 ## Terminal Commands
 
