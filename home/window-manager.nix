@@ -12,6 +12,7 @@ let
   swaylock = lib.getExe config.programs.swaylock.package;
   osd = lib.getExe' config.services.swayosd.package "swayosd-client";
   jq = lib.getExe config.programs.jq.package;
+  mmsg = lib.getExe' pkgs.mangowc "mmsg";
   slurp = lib.getExe pkgs.slurp;
   grim = lib.getExe pkgs.grim;
   wl-copy = lib.getExe' pkgs.wl-clipboard "wl-copy";
@@ -36,22 +37,22 @@ let
   tagEmpty = pkgs.writeShellScript "mango-tag-empty" ''
     set -u
 
-    monitor="$(mmsg get focusing-client \
+    monitor="$(${mmsg} get focusing-client \
       | ${jq} --raw-output '.monitor // empty')"
     [ -n "$monitor" ] || exit 0
 
-    tag="$(mmsg get tags "$monitor" \
+    tag="$(${mmsg} get tags "$monitor" \
       | ${jq} --raw-output \
         'first(.tags[] | select(.client_count == 0) | .index) // empty')"
     [ -n "$tag" ] || exit 0
 
-    mmsg dispatch tag,"$tag"
+    ${mmsg} dispatch tag,"$tag"
   '';
 
   screenshotDir = "${config.xdg.userDirs.pictures}/Screenshots";
 
   screenshot = pkgs.writeShellScript "screenshot" ''
-    geometry="$(${slurp})" || exit 0
+    geometry="$(${slurp} -o)" || exit 0
 
     mkdir -p "${screenshotDir}"
     file="${screenshotDir}/$(date +'%F-%H%M%S').png"
@@ -63,7 +64,7 @@ let
   '';
 
   screenshotAnnotated = pkgs.writeShellScript "screenshot-annotated" ''
-    geometry="$(${slurp})" || exit 0
+    geometry="$(${slurp} -o)" || exit 0
 
     mkdir -p "${screenshotDir}"
     ${grim} -g "$geometry" -t ppm - \
@@ -71,6 +72,9 @@ let
         --output-filename "${screenshotDir}/$(date +'%F-%H%M%S').png" \
         --copy-command ${wl-copy}
   '';
+
+  # One binding line per tag, built from a function of the tag number
+  forEachTag = bind: lib.concatMapStringsSep "\n" (n: bind (toString n)) (lib.range 1 9);
 
   blurredWallpaper =
     pkgs.runCommand "bespinian-blurred.png" { nativeBuildInputs = [ pkgs.imagemagick ]; }
@@ -80,10 +84,7 @@ let
 in
 
 {
-  home.sessionVariables = {
-    TERMINAL = kitty;
-    DOCKER_HOST = "unix://\${XDG_RUNTIME_DIR}/podman/podman.sock";
-  };
+  home.sessionVariables.TERMINAL = kitty;
 
   programs = {
     # Launcher
@@ -157,9 +158,6 @@ in
     # Password prompt for apps asking for elevated privileges
     polkit-gnome.enable = true;
 
-    # SSH in TPM
-    ssh-tpm-agent.enable = true;
-
     # Notifications for low battery
     batsignal.enable = true;
 
@@ -197,14 +195,6 @@ in
       duskTime = "21:00-22:30";
     };
   };
-
-  # Fonts
-  fonts.fontconfig.enable = true;
-  home.packages = with pkgs; [
-    fira-mono
-    lato
-    (google-fonts.override { fonts = [ "SpaceGrotesk" ]; })
-  ];
 
   # Cursor
   home.pointerCursor = {
@@ -292,27 +282,11 @@ in
         bind=SUPER+SHIFT,l,exchange_client,right
 
         # Tags
-        bind=SUPER,1,view,1
-        bind=SUPER,2,view,2
-        bind=SUPER,3,view,3
-        bind=SUPER,4,view,4
-        bind=SUPER,5,view,5
-        bind=SUPER,6,view,6
-        bind=SUPER,7,view,7
-        bind=SUPER,8,view,8
-        bind=SUPER,9,view,9
+        ${forEachTag (n: "bind=SUPER,${n},view,${n}")}
         bind=SUPER,n,view_insert,next
         bind=SUPER,s,toggle_special_tag
 
-        bind=SUPER+SHIFT,1,tag,1
-        bind=SUPER+SHIFT,2,tag,2
-        bind=SUPER+SHIFT,3,tag,3
-        bind=SUPER+SHIFT,4,tag,4
-        bind=SUPER+SHIFT,5,tag,5
-        bind=SUPER+SHIFT,6,tag,6
-        bind=SUPER+SHIFT,7,tag,7
-        bind=SUPER+SHIFT,8,tag,8
-        bind=SUPER+SHIFT,9,tag,9
+        ${forEachTag (n: "bind=SUPER+SHIFT,${n},tag,${n}")}
         bind=SUPER+SHIFT,n,spawn,${tagEmpty}
         bind=SUPER+SHIFT,s,tag_special_silent
 

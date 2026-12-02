@@ -10,20 +10,32 @@ let
   kitty = lib.getExe config.programs.kitty.package;
   makoctl = lib.getExe' config.services.mako.package "makoctl";
 
+  # Signals that make Waybar re-run a module's script
+  tasksSignal = 1;
+  dndSignal = 2;
+
   # Waybar runs wrapped, so its process is called .waybar-wrapped
   refreshWaybar = signal: "pkill -RTMIN+${toString signal} '^\\.waybar'";
 
-  # Turn Mako's do-not-disturb mode on (-a) or off (-r) and update the module
-  # showing it right away
+  # Turn Mako's do-not-disturb mode on (-a), off (-r) or toggle it (-t) and
+  # update the module showing it right away
   setDoNotDisturb = pkgs.writeShellScript "set-do-not-disturb" ''
     ${makoctl} mode "$1" do-not-disturb > /dev/null
-    ${refreshWaybar 2} || true
+    ${refreshWaybar dndSignal} || true
   '';
 in
 {
   home.shellAliases = {
     do-not-disturb = "${setDoNotDisturb} -a";
     do-disturb = "${setDoNotDisturb} -r";
+  };
+
+  # Update the tasks module whenever Taskwarrior changes something
+  xdg.dataFile."task/hooks/on-exit.waybar" = {
+    source = pkgs.writeShellScript "task-hook-waybar" ''
+      ${refreshWaybar tasksSignal} || true
+    '';
+    executable = true;
   };
 
   programs.waybar = {
@@ -129,23 +141,26 @@ in
           exec = pkgs.writeShellScript "waybar-tasks" ''
             set -u
 
-            active_task=$(task rc.verbose=nothing rc.hooks=off rc.report.activedesc.filter=+ACTIVE rc.report.activedesc.columns:description rc.report.activedesc.sort:urgency- activedesc limit:1 | head -n 1)
-            if [ -n "$active_task" ]; then
-              echo "󰐌 $active_task"
-              exit 0
-            fi
+            # Description of the most urgent task matching the filter
+            top_task() {
+              task rc.verbose=nothing rc.hooks=off \
+                rc.report.waybar.filter="$1" \
+                rc.report.waybar.columns:description \
+                rc.report.waybar.sort:urgency- \
+                waybar limit:1 | head -n 1
+            }
 
-            ready_task=$(task rc.verbose=nothing rc.hooks=off rc.report.readydesc.filter=+READY rc.report.readydesc.columns:description rc.report.readydesc.sort:urgency- readydesc limit:1 | head -n 1)
-            if [ -z "$ready_task" ]; then
+            if description=$(top_task +ACTIVE) && [ -n "$description" ]; then
+              echo "󰐌 $description"
+            elif description=$(top_task +READY) && [ -n "$description" ]; then
+              echo "󰳟 $description"
+            else
               echo ""
-              exit 0
             fi
-
-            echo "󰳟 $ready_task"
           '';
           exec-if = "command -v task";
           escape = true;
-          signal = 1;
+          signal = tasksSignal;
           on-click = "${kitty} -e ${lib.getExe pkgs.taskwarrior-tui}";
         };
         "custom/agents" = {
@@ -308,7 +323,7 @@ in
               echo ""
             fi
           '';
-          signal = 2;
+          signal = dndSignal;
           return-type = "json";
           on-click = "${setDoNotDisturb} -r";
         };

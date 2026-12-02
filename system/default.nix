@@ -35,14 +35,22 @@
     alsa.enable = true;
   };
 
-  # Let PipeWire acquire realtime scheduling priority
-  security.rtkit.enable = true;
+  security = {
+    # Let PipeWire acquire realtime scheduling priority
+    rtkit.enable = true;
 
-  # Let Swaylock authenticate
-  security.pam.services.swaylock = { };
+    # Let Swaylock authenticate
+    pam.services.swaylock = { };
 
-  # Trusted Platform Module
-  security.tpm2.enable = true;
+    # Trusted Platform Module
+    tpm2.enable = true;
+
+    # Memory-safe sudo, executable only by wheel members
+    sudo-rs = {
+      enable = true;
+      execWheelOnly = true;
+    };
+  };
 
   # Default font packages
   fonts.enableDefaultPackages = true;
@@ -70,6 +78,7 @@
     enable = true;
     defaultNetwork.settings.dns_enabled = true;
     autoPrune.enable = true;
+    dockerCompat = true;
   };
 
   # Users
@@ -113,7 +122,7 @@
       enable = true;
       clean = {
         enable = true;
-        extraArgs = "--keep 5 --keep-since 14d";
+        extraArgs = "--keep 5";
       };
     };
   };
