@@ -124,3 +124,4 @@ The whole setup follows the [Tokyo Night](https://github.com/folke/tokyonight.nv
 | Switch Git Branch (Fuzzy)   | `fco`            |
 | Create and Enter Directory  | `mkcd`           |
 | Update System and Firmware  | `pacu`           |
+| Show Generation Changes     | `gen-diff`       |

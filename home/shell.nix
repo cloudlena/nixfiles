@@ -9,6 +9,7 @@ let
   git = lib.getExe config.programs.git.package;
   fzf = lib.getExe config.programs.fzf.package;
   make = lib.getExe pkgs.gnumake;
+  dix = lib.getExe pkgs.dix;
 in
 {
   home.shellAliases = {
@@ -81,6 +82,15 @@ in
             ${make} home) &&
             fwupdmgr refresh &&
             fwupdmgr update
+          }
+
+          # Show what changed in the active NixOS and Home Manager generations
+          gen-diff() {
+            echo "NixOS"
+            ${dix} last
+            echo
+            echo "Home Manager"
+            ${dix} last --profile ${config.xdg.stateHome}/nix/profiles/home-manager
           }
 
           # Announce which dependencies depu updates next
