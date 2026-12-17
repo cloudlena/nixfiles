@@ -63,7 +63,7 @@
       };
     };
 
-    # Agentic coding tool
+    # AI coding agent
     claude-code.enable = true;
 
     # File manager
@@ -137,7 +137,7 @@
 
   home.packages = with pkgs; [
     age
-    age-plugin-tpm
+    # age-plugin-tpm
     air
     bluetui
     brave-origin

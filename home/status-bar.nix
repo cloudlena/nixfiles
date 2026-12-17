@@ -9,22 +9,55 @@
 let
   kitty = lib.getExe config.programs.kitty.package;
   makoctl = lib.getExe' config.services.mako.package "makoctl";
+  jq = lib.getExe config.programs.jq.package;
+  task = lib.getExe config.programs.taskwarrior.package;
 
   # Signals that make Waybar re-run a module's script
   tasksSignal = 1;
   dndSignal = 2;
+  updatesSignal = 3;
 
-  # Waybar runs wrapped, so its process is called .waybar-wrapped
-  refreshWaybar = signal: "pkill -RTMIN+${toString signal} '^\\.waybar'";
+  # Waybar runs wrapped, so its process is called .waybar-wrapped. Waybar not
+  # running isn't an error for the callers
+  refreshWaybar =
+    signal: "${lib.getExe' pkgs.procps "pkill"} -RTMIN+${toString signal} '^\\.waybar' || true";
 
   # Turn Mako's do-not-disturb mode on (-a), off (-r) or toggle it (-t) and
   # update the module showing it right away
   setDoNotDisturb = pkgs.writeShellScript "set-do-not-disturb" ''
     ${makoctl} mode "$1" do-not-disturb > /dev/null
-    ${refreshWaybar dndSignal} || true
+    ${refreshWaybar dndSignal}
+  '';
+
+  # jq definitions for the modules showing one dot per item. `dots(icon)`
+  # turns a list of items, each with a name, a state (warning, idle or
+  # active), a description of that state and when it started, into the
+  # module's text and tooltip. Waybar renders module output as Pango markup,
+  # so names get escaped here and descriptions must be escaped by the caller
+  dotsJq = with theme.colors; ''
+    def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+    def dot:
+      if .state == "warning" then "<span color=\"#${warning}\">◒</span>"
+      elif .state == "idle" then "<span color=\"#${foreground}\">○</span>"
+      else "<span color=\"#${foreground}\">●</span>"
+      end;
+    def dots($icon):
+      sort_by(.started_at)
+      | if length == 0 then
+          { text: "" }
+        else
+          {
+            text: $icon + "<span letter_spacing=\"5120\"> </span>" + (map(dot) | join(" ")),
+            tooltip: (map(dot + " <b>" + (.name | esc) + "</b> " + .description) | join("\n")),
+          }
+        end;
   '';
 in
 {
+  _module.args.refreshWaybarUpdates = pkgs.writeShellScript "refresh-waybar-updates" ''
+    ${refreshWaybar updatesSignal}
+  '';
+
   home.shellAliases = {
     do-not-disturb = "${setDoNotDisturb} -a";
     do-disturb = "${setDoNotDisturb} -r";
@@ -39,7 +72,7 @@ in
   # Update the tasks module whenever Taskwarrior changes something
   xdg.dataFile."task/hooks/on-exit.waybar" = {
     source = pkgs.writeShellScript "task-hook-waybar" ''
-      ${refreshWaybar tasksSignal} || true
+      ${refreshWaybar tasksSignal}
     '';
     executable = true;
   };
@@ -149,7 +182,7 @@ in
 
             # Description of the most urgent task matching the filter
             top_task() {
-              task rc.verbose=nothing rc.hooks=off \
+              ${task} rc.verbose=nothing rc.hooks=off \
                 rc.report.waybar.filter="$1" \
                 rc.report.waybar.columns:description \
                 rc.report.waybar.sort:urgency- \
@@ -164,7 +197,6 @@ in
               echo ""
             fi
           '';
-          exec-if = "command -v task";
           escape = true;
           signal = tasksSignal;
           on-click = "${kitty} -e ${lib.getExe pkgs.taskwarrior-tui}";
@@ -186,51 +218,35 @@ in
               sessions=$(${lib.getExe config.programs.claude-code.package} agents --json 2>/dev/null) || sessions=""
               [ -n "$sessions" ] || sessions="[]"
 
-              # One dot per session, coloured by its status. Session names come
-              # from directory names and Waybar renders module output as Pango
-              # markup, so they get escaped here
-              printf '%s' "$sessions" | jq --compact-output '
-                def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
-                def color:
-                  if .status == "waiting" then
-                    "#${theme.colors.warning}"
-                  else
-                    "#${theme.colors.foreground}"
-                  end;
-                def glyph:
-                  if .status == "waiting" then "◒"
-                  elif .status == "idle" then "○"
-                  else "●"
-                  end;
-                def dot: "<span color=\"" + color + "\">" + glyph + "</span>";
-                def describe:
-                  if .status == "waiting" then
-                    if .waiting_for then "waiting for you (" + (.waiting_for | esc) + ")" else "waiting for you" end
-                  elif .status == "idle" then "idle"
-                  else "working"
-                  end;
-
+              # One dot per session, coloured by its status
+              printf '%s' "$sessions" | ${jq} --compact-output '
+                ${dotsJq}
                 [
-                  .[] | {
-                    name: (.name // ((.cwd // "?") | split("/") | last)),
-                    status: (.status // "idle"),
-                    waiting_for: .waitingFor,
-                    background: (.kind == "background"),
-                    started_at: .startedAt,
-                  }
-                ]
-                | sort_by(.started_at)
-                | if length == 0 then
-                    { text: "" }
-                  else
-                    {
-                      text: "󰚩<span letter_spacing=\"5120\"> </span>" + (map(dot) | join(" ")),
-                      tooltip: (
-                        map(dot + " <b>" + (.name | esc) + "</b>" + (if .background then " (background)" else "" end) + " is " + describe)
-                        | join("\n")
+                  .[]
+                  | (.status // "idle") as $status
+                  | {
+                      name: (.name // ((.cwd // "?") | split("/") | last)),
+                      state: (
+                        if $status == "waiting" then "warning"
+                        elif $status == "idle" then "idle"
+                        else "active"
+                        end
                       ),
+                      description: (
+                        (if .kind == "background" then "(background) " else "" end)
+                        + "is "
+                        + (
+                          if $status == "waiting" then
+                            "waiting for you" + (if .waitingFor then " (" + (.waitingFor | esc) + ")" else "" end)
+                          elif $status == "idle" then "idle"
+                          else "working"
+                          end
+                        )
+                      ),
+                      started_at: .startedAt,
                     }
-                  end
+                ]
+                | dots("󰚩")
               '
 
               # The timeout doubles as a slow poll, which retires sessions whose
@@ -249,51 +265,34 @@ in
               containers=$(podman ps --format json 2>/dev/null) || containers=""
               [ -n "$containers" ] || containers="[]"
 
-              # One dot per running container, coloured by its health. Waybar
-              # renders module output as Pango markup, so the names, which are
-              # user-chosen, get escaped here
-              printf '%s' "$containers" | jq --compact-output '
-                def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
-                def ailing: .health == "unhealthy" or .health == "starting";
-                def color:
-                  if ailing then
-                    "#${theme.colors.warning}"
-                  else
-                    "#${theme.colors.foreground}"
-                  end;
-                def glyph:
-                  if ailing then "◒"
-                  elif .state == "paused" then "○"
-                  else "●"
-                  end;
-                def dot: "<span color=\"" + color + "\">" + glyph + "</span>";
-                def describe:
-                  if .health == "unhealthy" then "unhealthy"
-                  elif .health == "starting" then "still starting up"
-                  elif .state == "paused" then "paused"
-                  else "running"
-                  end;
-
+              # One dot per running container, coloured by its health
+              printf '%s' "$containers" | ${jq} --compact-output '
+                ${dotsJq}
                 [
-                  .[] | {
-                    name: (.Names[0] // (.Id[0:12])),
-                    state: (.State // "running"),
-                    health: (((.Status // "") | capture("\\((?<h>[a-z]+)\\)") | .h) // null),
-                    started_at: .StartedAt,
-                  }
-                ]
-                | sort_by(.started_at)
-                | if length == 0 then
-                    { text: "" }
-                  else
-                    {
-                      text: "<span letter_spacing=\"5120\"> </span>" + (map(dot) | join(" ")),
-                      tooltip: (
-                        map(dot + " <b>" + (.name | esc) + "</b> is " + describe)
-                        | join("\n")
+                  .[]
+                  | (((.Status // "") | capture("\\((?<h>[a-z]+)\\)") | .h) // null) as $health
+                  | {
+                      name: (.Names[0] // (.Id[0:12])),
+                      state: (
+                        if $health == "unhealthy" or $health == "starting" then "warning"
+                        elif .State == "paused" then "idle"
+                        else "active"
+                        end
                       ),
+                      description: (
+                        "is "
+                        + (
+                          if $health == "unhealthy" then "unhealthy"
+                          elif $health == "starting" then "still starting up"
+                          elif .State == "paused" then "paused"
+                          else "running"
+                          end
+                        )
+                      ),
+                      started_at: .StartedAt,
                     }
-                  end
+                ]
+                | dots("")
               '
             }
 
@@ -336,13 +335,12 @@ in
         "custom/updates" = {
           format = "<span size=\"120%\">{}</span>";
           exec = pkgs.writeShellScript "waybar-updates" ''
-            set -u
+            set -u -o pipefail
 
-            nixpkgs_lock=$(timeout 30 nix flake metadata ${config.programs.nh.flake} --json | jq '.locks.nodes.nixpkgs') || exit 0
-            current_timestamp=$(echo "$nixpkgs_lock" | jq '.locked.lastModified')
-            # Check the same source the flake input uses, so the comparison matches what `nix flake update` would lock
-            nixpkgs_source=$(echo "$nixpkgs_lock" | jq -r '.original | if .type == "tarball" then .url else "\(.type):\(.owner)/\(.repo)\(if .ref then "/\(.ref)" else "" end)" end')
-            latest_timestamp=$(timeout 30 nix flake metadata "$nixpkgs_source" --json | jq '.locked.lastModified') || exit 0
+            nixpkgs_lock=$(timeout 30 nix flake metadata ${config.programs.nh.flake} --json | ${jq} --exit-status '.locks.nodes.nixpkgs') || exit 0
+            current_timestamp=$(echo "$nixpkgs_lock" | ${jq} --exit-status '.locked.lastModified') || exit 0
+            nixpkgs_source=$(echo "$nixpkgs_lock" | ${jq} --raw-output --exit-status '.original.url') || exit 0
+            latest_timestamp=$(timeout 30 nix flake metadata "$nixpkgs_source" --json | ${jq} --exit-status '.locked.lastModified') || exit 0
 
             if [ "$latest_timestamp" -le "$current_timestamp" ]; then
               echo ""
@@ -353,6 +351,7 @@ in
           '';
           exec-if = "test -d ${config.programs.nh.flake}";
           interval = 21600; # 6h
+          signal = updatesSignal;
           return-type = "json";
         };
       };

@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  refreshWaybarUpdates,
   ...
 }:
 
@@ -9,6 +10,7 @@ let
   git = lib.getExe config.programs.git.package;
   fzf = lib.getExe config.programs.fzf.package;
   make = lib.getExe pkgs.gnumake;
+  dix = lib.getExe pkgs.dix;
 in
 {
   home.shellAliases = {
@@ -73,14 +75,24 @@ in
             ${git} switch "$branch"
           }
 
-          # Update system
+          # Update system and firmware
           pacu() {
             (cd ${config.programs.nh.flake} &&
             ${make} update &&
             ${make} system &&
-            ${make} home) &&
-            fwupdmgr refresh &&
-            fwupdmgr update
+            ${make} home) || return
+            ${refreshWaybarUpdates}
+            { fwupdmgr refresh || [ $? -eq 2 ]; } &&
+            { fwupdmgr update || [ $? -eq 2 ]; }
+          }
+
+          # Show what changed in the active NixOS and Home Manager generations
+          gen-diff() {
+            echo "NixOS"
+            ${dix} last
+            echo
+            echo "Home Manager"
+            ${dix} last --profile ${config.xdg.stateHome}/nix/profiles/home-manager
           }
 
           # Announce which dependencies depu updates next

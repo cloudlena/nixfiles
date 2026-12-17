@@ -27,8 +27,55 @@ let
   startSession = pkgs.writeShellScript "mango-start-session" ''
     ${lib.getExe' pkgs.dbus "dbus-update-activation-environment"} --systemd \
       DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
-      XCURSOR_THEME XCURSOR_SIZE
+      XCURSOR_THEME XCURSOR_SIZE MANGO_INSTANCE_SIGNATURE
     ${systemctl} --user start mango-session.target
+  '';
+
+  # Mango's monitor rules only take fixed positions, which can't center
+  # monitors of unknown size. Instead, the external monitors are laid out in a
+  # row centered on top of the laptop screen whenever the set of monitors
+  # changes. Positions can't be negative without confusing XWayland, so
+  # whichever is wider starts at x = 0.
+  monitorLayout = pkgs.writeText "monitor-layout.jq" ''
+    [.monitors[] | select(.width > 0)] as $all
+    | ($all | map(select(.name | test("^eDP-")))) as $internal
+    | ($all | map(select(.name | test("^eDP-") | not)) | sort_by(.name)) as $external
+    | if ($internal | length) != 1 or ($external | length) == 0 then empty else
+        $internal[0] as $laptop
+        | ($external | map(.width) | add) as $rowWidth
+        | ($external | map(.height) | max) as $rowHeight
+        | ([$rowWidth, $laptop.width] | max) as $width
+        | (
+            # Bottom-align the external monitors so all of them touch the laptop
+            reduce $external[] as $m (
+              {x: (($width - $rowWidth) / 2 | floor), out: []};
+              .out += [$m + {newX: .x, newY: ($rowHeight - $m.height)}]
+              | .x += $m.width
+            ).out
+          ) + [$laptop + {newX: (($width - $laptop.width) / 2 | floor), newY: $rowHeight}]
+        # Only touch monitors that are out of place, so the layout change the
+        # move itself causes doesn't trigger another one
+        | map(select(.x != .newX or .y != .newY) | "--output", .name, "--pos", "\(.newX),\(.newY)")
+        | .[]
+      end
+  '';
+
+  arrangeMonitors = pkgs.writeShellScript "arrange-monitors" ''
+    set -u
+
+    # The stream also fires on every tag and focus change, so it is reduced to
+    # the monitor geometry and only acted on when that changes
+    last=""
+    ${mmsg} watch all-monitors \
+      | ${jq} --unbuffered --compact-output \
+        '{monitors: [.monitors[] | {name, width, height, x, y}]}' \
+      | while read -r monitors; do
+        [ "$monitors" != "$last" ] || continue
+        last="$monitors"
+
+        mapfile -t args < <(${jq} --raw-output --from-file ${monitorLayout} <<<"$monitors")
+        [ "''${#args[@]}" -eq 0 ] || ${lib.getExe pkgs.wlr-randr} "''${args[@]}"
+      done
   '';
 
   # Mango has no dispatcher for "move the window to a new tag", so the first
@@ -213,7 +260,7 @@ in
         # swayidle, wbg, ...) start
         exec_once=${startSession}
 
-        # Monitors
+        # Monitors (positioned by the arrange-monitors service)
         monitor_rule=name:^eDP-1$,scale:1.5
         monitor_rule=name:^DP-.$,scale:1.5
 
@@ -338,5 +385,19 @@ in
       Wants = [ "graphical-session-pre.target" ];
       After = [ "graphical-session-pre.target" ];
     };
+  };
+
+  # Keeps the external monitors centered on top of the laptop screen
+  systemd.user.services.arrange-monitors = {
+    Unit = {
+      Description = "Center external monitors on top of the laptop screen";
+      PartOf = [ config.wayland.systemd.target ];
+      After = [ config.wayland.systemd.target ];
+    };
+    Service = {
+      ExecStart = "${arrangeMonitors}";
+      Restart = "on-failure";
+    };
+    Install.WantedBy = [ config.wayland.systemd.target ];
   };
 }

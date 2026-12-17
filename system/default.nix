@@ -56,12 +56,9 @@
   fonts.enableDefaultPackages = true;
 
   # Screen sharing
-  xdg.portal.wlr = {
-    enable = true;
-    settings.screencast = {
-      chooser_type = "simple";
-      chooser_cmd = "${lib.getExe pkgs.slurp} -f 'Monitor: %o' -or";
-    };
+  xdg.portal.wlr.settings.screencast = {
+    chooser_type = "simple";
+    chooser_cmd = "${lib.getExe pkgs.slurp} -f 'Monitor: %o' -or";
   };
 
   # Swap
@@ -107,9 +104,6 @@
 
     # Window manager
     mango.enable = true;
-
-    # X11 application support
-    xwayland.enable = true;
 
     # Settings store GTK apps and Home Manager write theme settings into
     dconf.enable = true;
