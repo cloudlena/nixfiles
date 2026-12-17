@@ -10,8 +10,14 @@
   # Bootloader
   boot.loader.efi.canTouchEfiVariables = true;
 
+  # Clean up temporary files
+  boot.tmp.cleanOnBoot = true;
+
   # Networking
-  networking.networkmanager.enable = true;
+  networking = {
+    networkmanager.enable = true;
+    nftables.enable = true;
+  };
 
   # Time zone
   time.timeZone = "Europe/Zurich";
@@ -26,6 +32,7 @@
   services.printing = {
     enable = true;
     drivers = [ pkgs.brlaser ];
+    browsed.enable = false;
   };
 
   # Sound
@@ -56,12 +63,9 @@
   fonts.enableDefaultPackages = true;
 
   # Screen sharing
-  xdg.portal.wlr = {
-    enable = true;
-    settings.screencast = {
-      chooser_type = "simple";
-      chooser_cmd = "${lib.getExe pkgs.slurp} -f 'Monitor: %o' -or";
-    };
+  xdg.portal.wlr.settings.screencast = {
+    chooser_type = "simple";
+    chooser_cmd = "${lib.getExe pkgs.slurp} -f 'Monitor: %o' -or";
   };
 
   # Swap
@@ -76,8 +80,6 @@
   # Containers
   virtualisation.podman = {
     enable = true;
-    defaultNetwork.settings.dns_enabled = true;
-    autoPrune.enable = true;
     dockerCompat = true;
   };
 
@@ -101,15 +103,18 @@
     "flakes"
   ];
 
+  # Disable legacy channels in favor of Flakes
+  nix.channel.enable = false;
+
+  # Deduplicate the Nix store
+  nix.optimise.automatic = true;
+
   programs = {
     # Shell
     zsh.enable = true;
 
     # Window manager
     mango.enable = true;
-
-    # X11 application support
-    xwayland.enable = true;
 
     # Settings store GTK apps and Home Manager write theme settings into
     dconf.enable = true;

@@ -33,6 +33,10 @@ in
         gopls = {
           config."formatting.gofumpt" = true;
         };
+        tofu-ls = {
+          command = "tofu-ls";
+          args = [ "serve" ];
+        };
       };
       language = [
         {
@@ -45,6 +49,11 @@ in
         {
           name = "css";
           formatter = prettierFormatter "css";
+        }
+        {
+          name = "hcl";
+          language-id = "opentofu";
+          language-servers = [ "tofu-ls" ];
         }
         {
           name = "html";
@@ -94,6 +103,11 @@ in
           formatter = prettierFormatter "astro";
         }
         {
+          name = "tfvars";
+          language-id = "opentofu-vars";
+          language-servers = [ "tofu-ls" ];
+        }
+        {
           name = "toml";
           auto-format = true;
         }
@@ -127,7 +141,7 @@ in
     ruff
     rust-analyzer
     svelte-language-server
-    terraform-ls
+    tofu-ls
     tombi
     typescript-language-server
     vscode-langservers-extracted
